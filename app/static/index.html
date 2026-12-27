@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Resume Reviewer</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5dadf, #3a4148); --soft: light-dark(#5a646e, #a3adb7);
+    --card: light-dark(#fff, #1c2126); --accent: light-dark(#0b6b57, #5cc9ae);
+    --good: light-dark(#13693a, #6fd39a); --mid: light-dark(#8a5a00, #e8b65a); --bad: light-dark(#a92f22, #f19488); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: light-dark(#f4f6f7, #13171a); color: light-dark(#1b2126, #e8ecef); }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { margin: 0 0 4px; font-size: 1.8rem; line-height: 1.2; }
+  h2 { font-size: 1.15rem; margin: 32px 0 8px; }
+  p { margin: 0 0 12px; }
+  .soft { color: var(--soft); font-size: .92rem; }
+  form { margin-top: 24px; display: grid; gap: 16px; }
+  label { font-weight: 600; display: grid; gap: 6px; }
+  input, textarea { font: inherit; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; }
+  textarea { min-height: 150px; resize: vertical; }
+  button { justify-self: start; font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 6px; background: var(--accent); color: light-dark(#fff, #0c1613); cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #status { margin-top: 16px; min-height: 1.5em; }
+  .error, .missing, .high { color: var(--bad); }
+  .partial, .medium { color: var(--mid); }
+  .met { color: var(--good); }
+  .scores { display: flex; flex-wrap: wrap; gap: 32px; margin: 16px 0; }
+  .scores strong { display: block; font-size: 2.2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .row { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .row p { margin: 2px 0 0; }
+  .head { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; }
+  .head span:last-child { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Resume Reviewer</h1>
+  <p class="soft">Upload a resume and, if you have one, the job description. The text is sent to Groq for review and this app doesn't store it.</p>
+
+  <form id="form">
+    <label>Resume (PDF, up to 5 MB) <input type="file" name="resume" accept="application/pdf,.pdf" required></label>
+    <label>Job description (optional) <textarea name="job_description" maxlength="15000"></textarea></label>
+    <button>Review resume</button>
+  </form>
+  <p id="status" role="status"></p>
+  <section id="result" hidden></section>
+</main>
+
+<script>
+  const form = document.getElementById("form");
+  const status = document.getElementById("status");
+  const result = document.getElementById("result");
+  const button = form.querySelector("button");
+
+  // Model output is only ever added as text, never as HTML.
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function row(title, tag, tagClass, lines) {
+    const node = el("div", undefined, "row");
+    const head = el("div", undefined, "head");
+    head.append(el("span", title), el("span", tag, tagClass));
+    node.append(head, ...lines.filter(Boolean).map(line => el("p", line, "soft")));
+    return node;
+  }
+
+  function score(label, value) {
+    const node = el("div");
+    node.append(el("strong", `${value}/100`), el("span", label, "soft"));
+    return node;
+  }
+
+  const capital = text => text[0].toUpperCase() + text.slice(1);
+
+  function render(data) {
+    result.replaceChildren();
+    const scores = el("div", undefined, "scores");
+    scores.append(score("Resume quality", data.overall_score));
+    if (data.match_score !== null) scores.append(score("Job match", data.match_score));
+    result.append(el("h2", "Review"), scores, el("p", data.summary));
+
+    if (data.unverified_quotes > 0) {
+      result.append(el("p", `${data.unverified_quotes} quote(s) from the AI were not found in your resume. Job requirements backed by them earn no points.`, "partial"));
+    }
+
+    if (data.requirements.length) {
+      result.append(el("h2", "Job requirements"));
+      for (const r of data.requirements) {
+        const unproven = r.status !== "missing" && !r.evidence_verified;
+        const note = r.status === "missing" ? "" : unproven ? `The AI marked this as ${r.status}, but its quote is not in your resume.` : `From your resume: “${r.evidence}”`;
+        result.append(row(r.requirement, unproven ? "Unproven" : capital(r.status), unproven ? "partial" : r.status, [r.importance === "must_have" ? "Required" : "Preferred", note]));
+      }
+    }
+
+    result.append(el("h2", "Scores"));
+    for (const [name, item] of Object.entries(data.rubric)) {
+      result.append(row(capital(name), `${item.score}/5`, "", [item.reason]));
+    }
+
+    result.append(el("h2", "What to improve"));
+    for (const item of data.improvements) {
+      result.append(row(item.issue, capital(item.priority), item.priority, [item.suggestion]));
+    }
+
+    result.append(el("h2", "Strengths"));
+    const list = el("ul");
+    list.append(...data.strengths.map(text => el("li", text)));
+    result.append(list);
+    result.hidden = false;
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    button.disabled = true;
+    result.hidden = true;
+    status.className = "";
+    status.textContent = "Reviewing your resume…";
+    try {
+      const response = await fetch("/api/review", { method: "POST", body: new FormData(form) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "The review failed. Check the file and try again.");
+      render(data);
+      status.textContent = "";
+    } catch (error) {
+      status.className = "error";
+      status.textContent = error instanceof TypeError ? "Could not reach the server. Try again." : error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
