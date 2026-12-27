@@ -1,47 +1,37 @@
-# AI Resume Reviewer (n8n + Groq LLaMA)
+# AI Resume Reviewer
 
-An AI-powered resume review system that analyzes PDF resumes and provides
-**structured, actionable feedback** including resume score, strengths,
-weaknesses, improvement suggestions, and ATS friendliness.
+An LLM application that reviews PDF resumes. You upload a resume on a web page, and an n8n workflow extracts the text, sends it to Llama 3.3 70B on Groq and returns the feedback.
 
-Built using **n8n workflow automation**, **Groq LLaMA models**, and a
-**custom HTML frontend**.
+![n8n workflow](workflow.jpg)
 
----
+## How it works
 
-## 🚀 Features
+1. The web page sends the PDF and job role to an n8n webhook.
+2. n8n extracts the text from the PDF.
+3. The text goes to `llama-3.3-70b-versatile` through the Groq API, with a recruiter and ATS reviewer system prompt and a temperature of 0.3.
+4. The webhook returns the review as JSON.
+5. The page looks for a score, strengths, weaknesses, improvements and an ATS score in the reply, and displays them.
 
-- Upload resume in **PDF format**
-- AI-based resume analysis
-- Overall resume score
-- Key strengths and major gaps
-- Specific improvement suggestions
-- ATS (Applicant Tracking System) friendliness score
-- Clean, professional frontend UI
-- Fully automated workflow using n8n
+## Files
 
----
+| File | Purpose |
+|---|---|
+| `AI Resume review agent.json` | The n8n workflow, ready to import |
+| `resume-review.html` | The upload page and results view |
+| `workflow.jpg` | Screenshot of the workflow |
 
-## 🛠 Tech Stack
+## Set it up
 
-- **n8n** – Workflow automation
-- **Groq LLaMA** – Large Language Model inference
-- **HTML / CSS / JavaScript** – Frontend UI
-- **PDF Text Extraction** – Resume parsing
-- **Webhook-based API** – Frontend ↔ Backend integration
+You need an n8n instance and a Groq API key.
 
----
+1. Import `AI Resume review agent.json` into n8n.
+2. In the **HTTP Request** node, replace `YOUR_GROQ_API_KEY` with your key. Don't commit the key or export it with the workflow.
+3. Activate the workflow and copy its production webhook URL.
+4. In `resume-review.html`, replace the URL in the `fetch` call with yours.
+5. Open `resume-review.html` in a browser and upload a PDF.
 
-## 🧠 How It Works
+## Known limits and next steps
 
-1. User uploads a resume PDF via the HTML frontend
-2. The form submits data to an **n8n Webhook**
-3. n8n extracts text from the PDF
-4. Resume text is sent to **Groq LLaMA** for analysis
-5. AI returns structured resume feedback
-6. The frontend displays results in a professional format
-
----
-
-## 📂 Project Structure
-
+- The job role is collected but not yet included in the prompt.
+- The prompt doesn't specify an output format, so the page can miss sections. The next step is structured JSON output.
+- There is no evaluation set yet to measure how consistent the reviews are.
